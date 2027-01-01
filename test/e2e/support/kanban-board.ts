@@ -236,7 +236,12 @@ export async function dragColumn(
 			const inView = (rect: DOMRect) =>
 				rect.left >= 0 && rect.right <= window.innerWidth && rect.top >= 0 && rect.bottom <= window.innerHeight;
 			if (!inView(grabRect) || !inView(targetRect)) {
-				return { tooSmall: `${window.innerWidth}x${window.innerHeight}` };
+				const fmt = (rect: DOMRect) =>
+					`${Math.round(rect.left)},${Math.round(rect.top)} to ${Math.round(rect.right)},${Math.round(rect.bottom)}`;
+				return {
+					tooSmall: `${window.innerWidth}x${window.innerHeight}`,
+					detail: `grab ${fmt(grabRect)}, target ${fmt(targetRect)}`,
+				};
 			}
 			// Keep a margin for the 5px pick-up nudge.
 			const clampX = (x: number) => Math.max(1, Math.min(window.innerWidth - 8, Math.round(x)));
@@ -261,7 +266,7 @@ export async function dragColumn(
 	if ('tooSmall' in points) {
 		throw new Error(
 			`The ${points.tooSmall} window can't show the handle of "${columnLabel}" and the "${targetColumnLabel}" header at once; ` +
-				'run the e2e tests on a larger screen (see xvfb-run in .github/workflows/e2e.yml)',
+				`run the e2e tests on a larger screen (see xvfb-run in .github/workflows/e2e.yml). Measured: ${points.detail}`,
 		);
 	}
 	const { from, to } = points;

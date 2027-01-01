@@ -192,6 +192,13 @@ npm run setup-test-vault    # symlinks dist/ into $OBSIDIAN_TEST_VAULT/.obsidian
   for off-screen elements, so the helpers match on `textContent`. Cards are grabbed by
   their title: a press on the task section doesn't start a drag (Sortable `filter`),
   and where a card's centre falls depends on its height.
+- **The Obsidian window is 1024x800 whatever the screen**, so a big xvfb screen alone
+  doesn't help. A `before` hook in `wdio.conf.mts` resizes it to 1600x1000 through
+  `window.electron.remote` (waiting for `window.electron` first; it appears
+  asynchronously). Set `E2E_WINDOW_SIZE=1024x800` to test at the old size.
+- **Parallelism is capped by `WDIO_MAX_INSTANCES`** (default 4; CI uses 2). Each
+  instance is a whole Obsidian app: without the cap WDIO starts one per spec, which
+  starves a CI runner enough that simulated drags stop registering.
 - **Column drags can't land after the last column.** The simulated pointer
   settles just before it. To test placement after a column, seed the order in
   the `.base` file instead (see the "No column" test in `column-reorder.e2e.ts`).
