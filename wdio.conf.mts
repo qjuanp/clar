@@ -26,6 +26,11 @@ export const config: WebdriverIO.Config = {
 		},
 	],
 
+	// Each instance is a whole Obsidian app. WDIO's default (100) starts one per spec
+	// at once, which starves a CI runner: drags stop registering and layouts are
+	// measured before they settle. CI sets WDIO_MAX_INSTANCES=2.
+	maxInstances: Number(process.env.WDIO_MAX_INSTANCES ?? 4),
+
 	services: ['obsidian'],
 	// Wraps @wdio/spec-reporter but prints the Obsidian version instead of Chromium's.
 	reporters: ['obsidian'],
@@ -43,4 +48,35 @@ export const config: WebdriverIO.Config = {
 
 	// Import describe/it/expect explicitly instead of relying on WDIO's injected globals.
 	injectGlobals: false,
+
+	// Obsidian opens at Electron's default 1024x800 whatever the screen size, which
+	// leaves the column drags in column-reorder.e2e.ts little room. Resize it through
+	// Electron, as wdio-obsidian-service does for mobile emulation. CI's xvfb screen
+	// is 1920x1080. E2E_WINDOW_SIZE=1024x800 reproduces the old size.
+	before: async function () {
+		const { browser } = await import('@wdio/globals');
+		const [width, height] = (process.env.E2E_WINDOW_SIZE ?? '1600x1000').split('x').map(Number);
+		// window.electron is set up asynchronously; the hook can run before it exists.
+		await browser.waitUntil(() => browser.execute(() => 'electron' in window), {
+			timeout: 10000,
+			interval: 100,
+			timeoutMsg: 'window.electron never appeared; cannot resize the Obsidian window',
+		});
+		await browser.execute(
+			(w, h) => {
+				const { electron } = window as unknown as {
+					electron: { remote: { getCurrentWindow(): { setContentSize(w: number, h: number): void } } };
+				};
+				electron.remote.getCurrentWindow().setContentSize(w, h);
+			},
+			width,
+			height,
+		);
+		// Let the resize reach the renderer before any test measures the layout.
+		await browser.waitUntil(() => browser.execute((w) => window.innerWidth === w, width), {
+			timeout: 5000,
+			interval: 100,
+			timeoutMsg: `Obsidian window never became ${width}x${height}`,
+		});
+	},
 };

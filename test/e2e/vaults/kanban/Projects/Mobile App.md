@@ -1,6 +1,10 @@
 ---
+owner: Bob
 status:
   - todo
+tags:
+  - mobile
+  - Mobile
 ---
 
 # Mobile App
