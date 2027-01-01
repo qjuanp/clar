@@ -5,5 +5,5 @@ views:
   - type: clar-kanban
     name: Board by owner
     groupBy:
-      property: note.owner
+      property: owner
       direction: ASC
