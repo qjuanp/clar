@@ -56,7 +56,9 @@ Edits are handled like this:
   `plugin.updateSettings()`.
 - **Auto-adjust:** a `Notice` names the other timeframe when it was changed, then the tab
   rebuilds itself.
-- **Rebuild:** this uses the deprecated `display()`. See Known limitations.
+- **Rebuild:** the tab is declarative (`getSettingDefinitions()`); each row builds its
+  controls in a `render` callback, the timeframe row is hidden with `visible` while its
+  toggle is off, and `update()` rebuilds the tab after a change.
 - **Test hooks:** timeframe rows carry `clar-setting-<key>-timeframe` classes.
 
 ### `src/basesKanvanView/card-age.ts`
@@ -561,11 +563,6 @@ base" for free.
   re-render.
 - **Timeframes treat a month as 30 days**, both for the golden rule (e.g. 12 months <
   53 weeks) and for the "Not updated for N months" text.
-- **The settings tab uses the deprecated `display()`.** The declarative
-  `getSettingDefinitions()` replacement needs Obsidian 1.13. Spec 12 raised `minAppVersion`
-  to 1.14.3, so the migration is now possible, but `settings-tab.ts` still keeps `display()`
-  behind one commented lint suppression until someone does it.
-
 - **"Group by" access is internal/undocumented.** The group property, the manual group
   order and `setGroupOrder()` are not in the public API (see `bases-group.ts`). If Obsidian
   changes them, a board shows the "Set Group by" prompt, and a column drag shows a

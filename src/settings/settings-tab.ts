@@ -1,4 +1,11 @@
-import { Notice, PluginSettingTab, Setting, type App } from 'obsidian';
+import {
+	Notice,
+	PluginSettingTab,
+	type App,
+	type Setting,
+	type SettingDefinitionGroup,
+	type SettingDefinitionItem,
+} from 'obsidian';
 import type ClarPlugin from '../main';
 import {
 	applyTimeframeChange,
@@ -37,6 +44,11 @@ const SECTION_LABELS: Record<TimeframeKey, AgeSectionLabels> = {
  * Settings → Clár (spec 10). UI only: every value goes through the pure
  * `settings-model.ts` (clamping, golden rule) and is saved with
  * `ClarPlugin.updateSettings()`, which also re-renders open boards.
+ *
+ * Declarative (`getSettingDefinitions()`, Obsidian 1.13+) so the settings show
+ * up in Obsidian's settings search. Each row still builds its own controls in a
+ * `render` callback, because the timeframe row pairs a number with a unit and
+ * goes through the golden rule; `update()` re-renders after a change.
  */
 export class ClarSettingTab extends PluginSettingTab {
 	constructor(
@@ -46,48 +58,41 @@ export class ClarSettingTab extends PluginSettingTab {
 		super(app, plugin);
 	}
 
-	display(): void {
-		this.containerEl.empty();
-		this.renderAgeSection('recentCards');
-		this.renderAgeSection('staleCards');
+	getSettingDefinitions(): SettingDefinitionItem[] {
+		return [this.ageSection('recentCards'), this.ageSection('staleCards')];
 	}
 
-	/**
-	 * Rebuilds the tab so toggled rows and auto-adjusted values show up.
-	 * `display()` is deprecated since Obsidian 1.13 in favour of the declarative
-	 * `getSettingDefinitions()`, but that API doesn't exist on 1.10–1.12, which
-	 * `minAppVersion` (1.10.0) still supports. Switch once `minAppVersion` is
-	 * raised to 1.13.
-	 */
-	private refresh(): void {
-		// eslint-disable-next-line @typescript-eslint/no-deprecated -- needed for Obsidian 1.10–1.12, see above
-		this.display();
-	}
-
-	private renderAgeSection(key: TimeframeKey): void {
+	private ageSection(key: TimeframeKey): SettingDefinitionGroup {
 		const labels = SECTION_LABELS[key];
-		const indicator = this.plugin.settings[key];
+		return {
+			type: 'group',
+			heading: labels.heading,
+			items: [
+				{
+					name: labels.toggleName,
+					desc: labels.toggleDesc,
+					render: (setting) => {
+						setting.addToggle((toggle) =>
+							toggle.setValue(this.plugin.settings[key].enabled).onChange(async (enabled) => {
+								const settings = this.plugin.settings;
+								await this.plugin.updateSettings({ ...settings, [key]: { ...settings[key], enabled } });
+								this.update();
+							}),
+						);
+					},
+				},
+				{
+					name: labels.timeframeName,
+					visible: () => this.plugin.settings[key].enabled,
+					render: (setting) => this.renderTimeframe(setting, key),
+				},
+			],
+		};
+	}
 
-		new Setting(this.containerEl).setName(labels.heading).setHeading();
-
-		new Setting(this.containerEl)
-			.setName(labels.toggleName)
-			.setDesc(labels.toggleDesc)
-			.addToggle((toggle) =>
-				toggle.setValue(indicator.enabled).onChange(async (enabled) => {
-					const settings = this.plugin.settings;
-					await this.plugin.updateSettings({ ...settings, [key]: { ...settings[key], enabled } });
-					this.refresh();
-				}),
-			);
-
-		if (!indicator.enabled) {
-			return;
-		}
-
-		const { amount, unit } = indicator.timeframe;
-		const timeframeSetting = new Setting(this.containerEl)
-			.setName(labels.timeframeName)
+	private renderTimeframe(setting: Setting, key: TimeframeKey): void {
+		const { amount, unit } = this.plugin.settings[key].timeframe;
+		setting
 			.setDesc(`Between 1 and ${TIME_UNIT_MAX[unit]} ${unit}.`)
 			.addText((text) => {
 				text.inputEl.type = 'number';
@@ -96,7 +101,7 @@ export class ClarSettingTab extends PluginSettingTab {
 				text.inputEl.step = '1';
 				text.setValue(String(amount));
 				// Commit on `change` (blur / Enter), not on every keystroke:
-				// `display()` rebuilds the tab and would steal focus mid-typing.
+				// `update()` rebuilds the tab and would steal focus mid-typing.
 				text.inputEl.addEventListener('change', () => {
 					void this.commit(key, { amount: Number(text.inputEl.value), unit });
 				});
@@ -109,7 +114,7 @@ export class ClarSettingTab extends PluginSettingTab {
 					await this.commit(key, { amount, unit: value as TimeUnit });
 				});
 			});
-		timeframeSetting.settingEl.addClass(`clar-setting-${key}-timeframe`);
+		setting.settingEl.addClass(`clar-setting-${key}-timeframe`);
 	}
 
 	private async commit(key: TimeframeKey, next: Timeframe): Promise<void> {
@@ -124,6 +129,6 @@ export class ClarSettingTab extends PluginSettingTab {
 				`Stale timeframe raised to ${formatTimeframe(result.settings.staleCards.timeframe)} so recent cards are never stale.`,
 			);
 		}
-		this.refresh();
+		this.update();
 	}
 }

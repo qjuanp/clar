@@ -232,7 +232,8 @@ export class KanbanBasesView extends BasesView {
 		const tree = buildTaskTree(listItems, content);
 
 		listEl.addEventListener('click', (evt) => {
-			const link = evt.target instanceof HTMLElement ? evt.target.closest('a.internal-link') : null;
+			const target = evt.targetNode;
+			const link = target?.instanceOf(HTMLElement) ? target.closest('a.internal-link') : null;
 			const href = link?.getAttribute('data-href') ?? link?.getAttribute('href');
 			if (href) {
 				evt.preventDefault();

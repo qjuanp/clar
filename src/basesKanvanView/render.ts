@@ -227,7 +227,7 @@ function createColumnSortable(boardEl: HTMLElement, onColumnsReordered: (columnI
 				return;
 			}
 			const columnIds = Array.from(boardEl.children)
-				.filter((el): el is HTMLElement => el instanceof HTMLElement && el.hasClass(COLUMN_CLASS))
+				.filter((el): el is HTMLElement => el.instanceOf(HTMLElement) && el.hasClass(COLUMN_CLASS))
 				.map((el) => el.dataset.columnId)
 				.filter((id): id is string => id !== undefined);
 			onColumnsReordered(columnIds);

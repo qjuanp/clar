@@ -19,11 +19,10 @@ into the note's frontmatter on drop, and columns can be dragged to reorder them.
   - `settings-model.ts` is **pure**: types, defaults, per-unit limits, `sanitizeSettings`,
     and the golden-rule logic `applyTimeframeChange`. It is unit tested.
   - `settings-tab.ts` is UI only (`PluginSettingTab`).
-  Per-board options stay in Bases view options (`view-options.ts`). The tab uses
-  `display()`, which is deprecated since Obsidian 1.13. The declarative
-  `getSettingDefinitions()` needs Obsidian 1.13.0. `minAppVersion` is now 1.14.3, so the
-  migration is possible but not done yet; there is one commented lint suppression for it
-  in `settings-tab.ts`.
+  Per-board options stay in Bases view options (`view-options.ts`). The tab is
+  declarative (`getSettingDefinitions()`, Obsidian 1.13+, so it shows in settings
+  search): each row builds its controls in a `render` callback, and `update()` (not the
+  deprecated `display()`) rebuilds it after a change.
 
 Full design docs: [`docs/architecture.md`](docs/architecture.md) (module-by-module
 breakdown + a dependency diagram) and [`docs/dev.md`](docs/dev.md) (manual test
