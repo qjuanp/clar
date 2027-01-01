@@ -185,6 +185,13 @@ npm run setup-test-vault    # symlinks dist/ into $OBSIDIAN_TEST_VAULT/.obsidian
   appear in the DOM. Turn the `nativeMenus` app config off before clicking a menu, and
   close a menu with a real click (it ignores synthetic Escape and mousedown events). Use
   `clickColumnMenuItem` / `readColumnMenuItems` in `kanban-board.ts`.
+- **Window size changes the geometry.** CI runs under `xvfb-run`, whose default
+  640x480 screen is too small for the board (the workflow passes a 1920x1080 screen).
+  Pointer moves never scroll, and moving to an off-screen element fails with
+  `move target out of bounds`, so the drag helpers scroll first. `getText()` is `''`
+  for off-screen elements, so the helpers match on `textContent`. Cards are grabbed by
+  their title: a press on the task section doesn't start a drag (Sortable `filter`),
+  and where a card's centre falls depends on its height.
 - **Column drags can't land after the last column.** The simulated pointer
   settles just before it. To test placement after a column, seed the order in
   the `.base` file instead (see the "No column" test in `column-reorder.e2e.ts`).

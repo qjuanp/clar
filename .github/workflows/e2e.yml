@@ -23,6 +23,9 @@ jobs:
               with:
                   path: .obsidian-cache
                   key: obsidian-latest-${{ runner.os }}
-            - run: xvfb-run --auto-servernum npm run test:e2e
+            # xvfb-run's default screen is 640x480, too small to show the board's
+            # columns side by side: pointer moves to an off-screen column fail with
+            # "move target out of bounds". Give it a desktop-sized screen.
+            - run: xvfb-run --auto-servernum --server-args="-screen 0 1920x1080x24" npm run test:e2e
               env:
                     WDIO_MAX_INSTANCES: 2

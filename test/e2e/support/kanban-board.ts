@@ -1,4 +1,5 @@
 import { browser } from '@wdio/globals';
+import type { ChainablePromiseElement } from 'webdriverio';
 
 /**
  * Opens a `.base` file in the active leaf via the Obsidian API, the same way
@@ -56,15 +57,15 @@ function parseCount(text: string): number {
  */
 export async function readBoard(): Promise<BoardColumn[]> {
 	return browser.$$('.clar-kanban-column').map(async (columnEl) => {
-		const label = await columnEl.$('.clar-kanban-column__title').getText();
+		const label = await textOf(columnEl.$('.clar-kanban-column__title'));
 		const cards = await columnEl.$$('.clar-kanban-card').map(async (cardEl) => {
-			const title = await cardEl.$('.clar-kanban-card__title').getText();
-			const tags = await cardEl.$$('.clar-kanban-card__tag').map((tagEl) => tagEl.getText());
+			const title = await textOf(cardEl.$('.clar-kanban-card__title'));
+			const tags = await cardEl.$$('.clar-kanban-card__tag').map((tagEl) => textOf(tagEl));
 			const tasksEl = cardEl.$('.clar-kanban-card__tasks');
 			if (!(await tasksEl.isExisting())) {
 				return { title, tags: tags.map(stripHash), activeTasks: null, progressPercent: null };
 			}
-			const activeTasksText = await tasksEl.$('.clar-kanban-card__active-tasks').getText();
+			const activeTasksText = await textOf(tasksEl.$('.clar-kanban-card__active-tasks'));
 			const progressText = await tasksEl.$('.clar-kanban-card__progress').getAttribute('data-progress');
 			return {
 				title,
@@ -80,7 +81,7 @@ export async function readBoard(): Promise<BoardColumn[]> {
 async function findCardElement(cardTitle: string) {
 	const cards = await browser.$$('.clar-kanban-card').getElements();
 	for (const card of cards) {
-		if ((await card.$('.clar-kanban-card__title').getText()) === cardTitle) {
+		if ((await textOf(card.$('.clar-kanban-card__title'))) === cardTitle) {
 			return card;
 		}
 	}
@@ -90,11 +91,28 @@ async function findCardElement(cardTitle: string) {
 async function findColumnCardsElement(columnLabel: string) {
 	const columns = await browser.$$('.clar-kanban-column').getElements();
 	for (const column of columns) {
-		if ((await column.$('.clar-kanban-column__title').getText()) === columnLabel) {
+		if ((await textOf(column.$('.clar-kanban-column__title'))) === columnLabel) {
 			return column.$('.clar-kanban-column__cards');
 		}
 	}
 	throw new Error(`Column not found: ${columnLabel}`);
+}
+
+/** Scrolls the element into view (as little as possible), in every scrolling ancestor. */
+async function scrollIntoViewNearest(el: WebdriverIO.Element): Promise<void> {
+	await browser.execute((node) => {
+		node.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+	}, el as unknown as HTMLElement);
+}
+
+/**
+ * An element's text from `textContent`, trimmed. Not `getText()`: that returns
+ * only *rendered* text, so it is `''` for a column scrolled out of the window
+ * (common on CI's small screen) and the column then can't be found by label.
+ */
+async function textOf(el: ChainablePromiseElement | WebdriverIO.Element): Promise<string> {
+	const text: unknown = await el.getProperty('textContent');
+	return typeof text === 'string' ? text.trim() : '';
 }
 
 function isStaleElementError(err: unknown): boolean {
@@ -122,8 +140,18 @@ export async function dragCardToColumn(cardTitle: string, targetColumnLabel: str
 	const attempts = 3;
 	for (let attempt = 1; attempt <= attempts; attempt++) {
 		try {
-			const cardEl = await findCardElement(cardTitle);
+			// Press on the title, not the card's centre: a press on the card's task
+			// section doesn't start a drag (it is Sortable's `filter`, see render.ts),
+			// and whether the centre falls there depends on the card's height (fonts
+			// differ on CI).
+			const cardEl = await (await findCardElement(cardTitle)).$('.clar-kanban-card__title').getElement();
 			const targetCardsEl = await findColumnCardsElement(targetColumnLabel);
+			// Pointer moves never scroll, and a move to an element outside the
+			// viewport fails with "move target out of bounds" (the board is often
+			// wider than the test window, e.g. on CI). So bring the card into view,
+			// pick it up, then bring the target column into view before moving there.
+			// `perform(true)` keeps the button pressed between the two sequences.
+			await scrollIntoViewNearest(cardEl);
 			await browser
 				.action('pointer', { parameters: { pointerType: 'mouse' } })
 				.move({ duration: 0, origin: cardEl })
@@ -131,11 +159,19 @@ export async function dragCardToColumn(cardTitle: string, targetColumnLabel: str
 				.pause(50)
 				.move({ duration: 100, origin: cardEl, x: 5, y: 5 })
 				.pause(50)
-				.move({ duration: 200, origin: targetCardsEl })
-				.pause(50)
-				.move({ duration: 100, origin: targetCardsEl })
-				.up({ button: 0 })
-				.perform();
+				.perform(true);
+			try {
+				await scrollIntoViewNearest(targetCardsEl);
+				await browser
+					.action('pointer', { parameters: { pointerType: 'mouse' } })
+					.move({ duration: 200, origin: targetCardsEl })
+					.pause(50)
+					.move({ duration: 100, origin: targetCardsEl })
+					.up({ button: 0 })
+					.perform();
+			} finally {
+				await browser.releaseActions();
+			}
 			return;
 		} catch (err) {
 			if (attempt === attempts || !isStaleElementError(err)) {
@@ -148,7 +184,7 @@ export async function dragCardToColumn(cardTitle: string, targetColumnLabel: str
 async function findColumnElement(columnLabel: string) {
 	const columns = await browser.$$('.clar-kanban-column').getElements();
 	for (const column of columns) {
-		if ((await column.$('.clar-kanban-column__title').getText()) === columnLabel) {
+		if ((await textOf(column.$('.clar-kanban-column__title'))) === columnLabel) {
 			return column;
 		}
 	}
@@ -164,8 +200,10 @@ async function findColumnElement(columnLabel: string) {
  * steps: SortableJS only swaps a column with the one directly under the
  * pointer, so one long jump past several columns only ever moves the
  * dragged column a single slot. Both
- * points are computed in one in-page call and clamped to the window, since
- * the board can be wider than the (fixed-size) test window.
+ * points are computed in one in-page call, after scrolling the board so the
+ * leftmost of the two columns is at its left edge, and clamped to the window,
+ * since the board can be wider than the test window (pointer moves outside the
+ * viewport fail with "move target out of bounds").
  */
 export async function dragColumn(
 	columnLabel: string,
@@ -179,19 +217,35 @@ export async function dragColumn(
 				Array.from(document.querySelectorAll('.clar-kanban-column')).find(
 					(el) => el.querySelector('.clar-kanban-column__title')?.textContent === l,
 				);
-			const grabRect = columnFor(label)?.querySelector(selector)?.getBoundingClientRect();
-			const targetRect = columnFor(targetLabel)
-				?.querySelector('.clar-kanban-column__header')
-				?.getBoundingClientRect();
+			const column = columnFor(label);
+			const target = columnFor(targetLabel);
+			if (!column || !target) {
+				return null;
+			}
+			// Pointer moves never scroll. Scroll the board so the leftmost of the two
+			// columns starts at the left edge: both then fit when the window allows,
+			// and the handle is on screen even when it doesn't.
+			const leftmost =
+				column.getBoundingClientRect().left <= target.getBoundingClientRect().left ? column : target;
+			leftmost.scrollIntoView({ block: 'nearest', inline: 'start' });
+			const grabRect = column.querySelector(selector)?.getBoundingClientRect();
+			const targetRect = target.querySelector('.clar-kanban-column__header')?.getBoundingClientRect();
 			if (!grabRect || !targetRect) {
 				return null;
 			}
-			const clampX = (x: number) => Math.max(1, Math.min(window.innerWidth - 2, Math.round(x)));
+			const inView = (rect: DOMRect) =>
+				rect.left >= 0 && rect.right <= window.innerWidth && rect.top >= 0 && rect.bottom <= window.innerHeight;
+			if (!inView(grabRect) || !inView(targetRect)) {
+				return { tooSmall: `${window.innerWidth}x${window.innerHeight}` };
+			}
+			// Keep a margin for the 5px pick-up nudge.
+			const clampX = (x: number) => Math.max(1, Math.min(window.innerWidth - 8, Math.round(x)));
+			const clampY = (y: number) => Math.max(1, Math.min(window.innerHeight - 8, Math.round(y)));
 			return {
-				from: { x: clampX(grabRect.left + grabRect.width / 2), y: Math.round(grabRect.top + grabRect.height / 2) },
+				from: { x: clampX(grabRect.left + grabRect.width / 2), y: clampY(grabRect.top + grabRect.height / 2) },
 				to: {
 					x: clampX(targetRect.left + targetRect.width * (dropSide === 'before' ? 0.25 : 0.75)),
-					y: Math.round(targetRect.top + targetRect.height / 2),
+					y: clampY(targetRect.top + targetRect.height / 2),
 				},
 			};
 		},
@@ -204,6 +258,12 @@ export async function dragColumn(
 		throw new Error(`Could not locate "${grabSelector}" in "${columnLabel}" or the "${targetColumnLabel}" header`);
 	}
 
+	if ('tooSmall' in points) {
+		throw new Error(
+			`The ${points.tooSmall} window can't show the handle of "${columnLabel}" and the "${targetColumnLabel}" header at once; ` +
+				'run the e2e tests on a larger screen (see xvfb-run in .github/workflows/e2e.yml)',
+		);
+	}
 	const { from, to } = points;
 	let action = browser
 		.action('pointer', { parameters: { pointerType: 'mouse' } })
@@ -281,20 +341,20 @@ export async function readBoardTolerant(): Promise<BoardColumn[] | null> {
 	try {
 		const columns: BoardColumn[] = [];
 		for (const columnEl of await browser.$$('.clar-kanban-column').getElements()) {
-			const label = await columnEl.$('.clar-kanban-column__title').getText();
+			const label = await textOf(columnEl.$('.clar-kanban-column__title'));
 			const cards: BoardCard[] = [];
 			for (const cardEl of await columnEl.$$('.clar-kanban-card').getElements()) {
-				const title = await cardEl.$('.clar-kanban-card__title').getText();
+				const title = await textOf(cardEl.$('.clar-kanban-card__title'));
 				const tags: string[] = [];
 				for (const tagEl of await cardEl.$$('.clar-kanban-card__tag').getElements()) {
-					tags.push(stripHash(await tagEl.getText()));
+					tags.push(stripHash(await textOf(tagEl)));
 				}
 				const tasksEl = cardEl.$('.clar-kanban-card__tasks');
 				if (!(await tasksEl.isExisting())) {
 					cards.push({ title, tags, activeTasks: null, progressPercent: null });
 					continue;
 				}
-				const activeTasksText = await tasksEl.$('.clar-kanban-card__active-tasks').getText();
+				const activeTasksText = await textOf(tasksEl.$('.clar-kanban-card__active-tasks'));
 				const progressText = await tasksEl.$('.clar-kanban-card__progress').getAttribute('data-progress');
 				cards.push({
 					title,
