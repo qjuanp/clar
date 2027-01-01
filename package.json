@@ -33,7 +33,7 @@
 		"@wdio/globals": "^10.3.0",
 		"@wdio/local-runner": "^10.3.0",
 		"@wdio/mocha-framework": "^10.0.1",
-		"esbuild": "^0.28.1",
+		"esbuild": "^0.28.2",
 		"eslint": "^10.15.0",
 		"eslint-plugin-obsidianmd": "^0.6.0",
 		"globals": "^17.6.0",
