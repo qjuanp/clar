@@ -27,7 +27,7 @@
 	"devDependencies": {
 		"@eslint/js": "^9.39.4",
 		"@types/mocha": "^10.0.10",
-		"@types/node": "^22.15.17",
+		"@types/node": "^26.6.12",
 		"@types/sortablejs": "^1.15.8",
 		"@wdio/cli": "^10.3.0",
 		"@wdio/globals": "^10.3.0",
